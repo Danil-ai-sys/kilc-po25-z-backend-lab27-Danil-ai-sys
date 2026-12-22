@@ -14,6 +14,14 @@ class User(Base):
     role: Mapped[str] = mapped_column(server_default="user")     # "user" or "admin"
 
 
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+
+    jti: Mapped[str] = mapped_column(primary_key=True)        # the id written inside the token
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    used: Mapped[bool] = mapped_column(default=False)         # True after refresh or logout
+
+
 class Lot(Base):
     __tablename__ = "lots"
 

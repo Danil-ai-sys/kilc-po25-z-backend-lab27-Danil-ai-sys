@@ -1,38 +1,43 @@
-# Report, lab 26
+# Report, lab 27
 
 **Name: Sobar Danil**
 **Group: PO 25-Z**
 
 ## PR
 
-- My `roles` PR: https://github.com/Danil-ai-sys/kilc-po25-z-backend-lab26-Danil-ai-sys/pull/1
+- My `refresh` PR:
 
-## Who may do what
+## Tokens in /docs
 
-Check each line in `/docs` and write the status code you got: 200, 201, 204, 401 or 403.
-"Someone else's item" means an item made by another user.
+Log in with `POST /auth/token` (the route itself, not the Authorize button: you need the answer). Call the refresh token from that answer R1. Then do the requests in this order and write the status code of each.
 
-| Request | No token | user | admin |
-|---|---|---|---|
-| `GET` the item list | 200 | 200 | 200 |
-| `POST` a new item | 401 | 201 | 201 |
-| `PATCH` my own item | - | 200 | 200 |
-| `PATCH` someone else's item | 401 | 403 | 403 |
-| `DELETE` my own item | - | 204 | 204 |
-| `DELETE` someone else's item | 401 | 403 | 204 |
-| `GET /users` | 401 | 403 | 200 |
-| `PATCH /users/{id}/role` | 401 | 403 | 200 |
+| # | Request | Status |
+|---|---|---|
+| 1 | `POST /auth/refresh` with R1. Call the new refresh token R2 | 200 |
+| 2 | `POST /auth/refresh` with R1 again | 401 |
+| 3 | `POST /auth/refresh` with R2 | 401 |
+| 4 | `GET /users/me` with R1 as the token (Bruno: Auth, Bearer Token) | 401 |
+| 5 | Log in again. `POST /auth/logout` with the new refresh token | 204 |
+| 6 | `POST /auth/refresh` with the token from line 5 | 401 |
 
-## Check
+Why did line 3 fail, when R2 was never used? One sentence.
 
-`POST /users` with `"role": "admin"` in the body. What status did you get, and which line of your code gave it?
+Using R1 a second time looked like a stolen copy, so the server marked every refresh token of this user as used, R2 included.
 
-I got 422. It is the line `model_config = ConfigDict(extra="forbid")` in `UserIn` (`app/schemas.py`): a field that `UserIn` does not have makes the whole body invalid.
+## Inside a token
 
-`boss` is logged in as admin. You run `python make_admin.py boss user`. `boss` calls `GET /users` again with the same token. What does `boss` get, and why? One sentence.
+Run this with your own refresh token in the quotes:
 
-`boss` gets 403, because the role is not stored in the token: `get_current_user` reads the user row from the database on every request, so the new role `"user"` applies at once.
+```bash
+python -c "import jwt; print(jwt.decode('PASTE-TOKEN-HERE', options={'verify_signature': False}))"
+```
 
-Why does the delete route check "owner or admin" itself, instead of using `AdminUser`? One sentence.
+What is inside: `sub` (the user name), `type` (`"refresh"`), `jti` (the id of the row in `refresh_tokens`) and `exp` (when it expires).
 
-`AdminUser` only looks at who is calling, but "owner or admin" needs the lot itself (its `owner_id`), so the route must first find the lot and then compare.
+You did not give it `SECRET_KEY`, and it still worked. What must never go into a token? One sentence.
+
+Passwords, `SECRET_KEY` and any other secret data must never go into a token, because it is only signed, not encrypted, and anyone can read it.
+
+After logout, does the access token from line 5 still work for `GET /users/me` (check in Bruno)? Why? One sentence.
+
+Yes (200): the server does not store access tokens and cannot close them, so it works until its `exp`, 15 minutes at most.
