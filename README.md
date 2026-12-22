@@ -14,150 +14,186 @@ fastapi dev app/main.py
 pytest
 ```
 
-<!-- lab 26 instructions below -->
+<!-- lab 27 instructions below -->
 
 ---
 
-# Lab 26: Roles
+# Lab 27: Refresh tokens and logout
 
-Two lessons, Tue 01.12: 13:00 to 13:50 and 14:00 to 14:50. Every user gets a role, `"user"` or `"admin"`. An admin can see all users, change roles and delete any item.
+Two lessons, Tue 01.12: 15:00 to 15:50 and 16:00 to 16:50. Login now gives two tokens: a short access token for every request and a long refresh token that only gets new tokens. The server keeps refresh tokens in a table, so it can close them: on logout, and when a stolen copy comes back.
 
-Before you start, open `roles.html` from this repository in the browser and go through all the steps with the «Дальше» button.
+Before you start, open `refresh.html` from this repository in the browser and go through all the steps with the «Дальше» button.
 
-## 0. Bring your lab 25 code here (5 min)
+## 0. Bring your lab 26 code here (5 min)
 
 - [ ] Clone this repository.
-- [ ] Copy from your lab 25 folder: `app/`, `docs/`, `migrations/`, `alembic.ini`, `service.py`, `ARCHITECTURE.md`, `requirements.txt`, `pytest.ini`, `.env.example`, `.env`.
-- [ ] Do not copy `tests/`, `bench.py`, `conftest.py`, `.git`, `.venv` or `.db` files. This repository has its own, and a new file `make_admin.py`.
-- [ ] Copy the top part of your lab 25 README over the first 3 lines of this one.
-- [ ] `git add .`, `git commit -m "Lab 25 code"`, `git push`. Then `git switch -c roles`.
-- [ ] `pytest`: tests 1 to 9 pass, `tests/test_10_roles.py` fails. That is your work for today.
+- [ ] Copy from your lab 26 folder: `app/`, `docs/`, `migrations/`, `alembic.ini`, `service.py`, `ARCHITECTURE.md`, `requirements.txt`, `pytest.ini`, `.env.example`, `.env`.
+- [ ] Do not copy `tests/`, `bench.py`, `conftest.py`, `make_admin.py`, `.git`, `.venv` or `.db` files.
+- [ ] Copy the top part of your lab 26 README over the first 3 lines of this one.
+- [ ] `git add .`, `git commit -m "Lab 26 code"`, `git push`. Then `git switch -c refresh`.
 
-## Lesson 1, part A. The role column (20 min)
+Lab 26 not finished yet? Copy what you have. Its tests are here too, and its deadline does not change.
 
-- [ ] In `app/models.py`, add one line to `User`:
+## Lesson 1, part A. The table (10 min)
 
-```python
-    role: Mapped[str] = mapped_column(server_default="user")     # "user" or "admin"
-```
-
-- [ ] Make a migration and run it:
-
-```bash
-alembic revision --autogenerate -m "add role"
-alembic upgrade head
-```
-
-Open the new file in `migrations/versions/`. You should see `server_default='user', nullable=False`. One step is enough this time: the database writes `"user"` into every old row by itself.
-
-- [ ] In `app/schemas.py`, add `role: str` to `UserOut`, and add this line at the top of `UserIn`:
+- [ ] In `app/models.py`, add a model. One row is one refresh token that the server gave out:
 
 ```python
-from pydantic import BaseModel, ConfigDict, Field
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
 
-
-class UserIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")       # a body with "role" gets 422
-    ...
+    jti: Mapped[str] = mapped_column(primary_key=True)        # the id written inside the token
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    used: Mapped[bool] = mapped_column(default=False)         # True after refresh or logout
 ```
 
-- [ ] `pytest tests/test_10_roles.py -k "user_is_user or shows_role or sign_up_as_admin or old_users"`: 4 passed
+- [ ] `alembic revision --autogenerate -m "add refresh_tokens"`, then `alembic upgrade head`. A new table needs nothing by hand.
 
-> **Почему `server_default`, а не `default`.** `default="user"` знает только Python: его подставляет SQLAlchemy, когда вы создаёте `User(...)` в коде. Старым строкам в таблице он ничего не даст, и миграция с `NOT NULL` упадёт. `server_default="user"` пишется в саму таблицу (`DEFAULT 'user'`), поэтому SQLite сам заполняет старые строки. В lab 23 с `display_name` так было нельзя: там значение у каждого своё (имя), а здесь у всех одно.
->
-> **Зачем `extra="forbid"`.** Без него Pydantic молча выбрасывает лишние поля. С ним тело `{"name": "x", "password": "...", "role": "admin"}` получает 422. Так никто не сможет даже попробовать записаться админом через API.
+## Lesson 1, part B. Two kinds of token (15 min)
 
-## Lesson 1, part B. Make yourself an admin (10 min)
-
-There is no API route that makes the first admin. Only the owner of the server can do it, straight in the database:
-
-- [ ] `fastapi dev app/main.py`, open `/docs`, sign up two users, for example `boss` and `aida`.
-- [ ] In a second terminal (same folder, venv on), run `python make_admin.py boss`. The server can keep running.
-- [ ] Log in as `boss` (the Authorize button) and call `GET /users/me`: the role is `"admin"`.
-
-> **Почему нет маршрута «сделать меня админом».** Любой маршрут в API может вызвать кто угодно из интернета. Если бы первый админ назначался через API, им стал бы тот, кто первым об этом узнал. Поэтому первого админа ставят руками: скрипт, SQL или миграция с данными. Дальше уже админ назначает других через `PATCH /users/{id}/role`.
-
-## Lesson 2, part C. Admin only routes (25 min)
-
-- [ ] In `app/deps.py`, under `CurrentUser`, add a second gate:
+- [ ] In `app/config.py`, change the access time to 15 and add the refresh time:
 
 ```python
-def require_admin(user: CurrentUser) -> User:
-    if user.role != "admin":
-        raise HTTPException(403, "Admins only")
-    return user
-
-
-AdminUser = Annotated[User, Depends(require_admin)]
+    access_token_minutes: int = 15        # short: it cannot be taken back
+    refresh_token_days: int = 7           # long: kept in the database, can be taken back
 ```
 
-- [ ] In `app/schemas.py`, add:
+Put `ACCESS_TOKEN_MINUTES=15` and `REFRESH_TOKEN_DAYS=7` in `.env` and `.env.example` too.
+
+- [ ] In `app/security.py`, replace `create_access_token` and `read_access_token` with these four functions. Each token now says what it is: `"type"`.
 
 ```python
-from typing import Annotated, Literal
+def create_access_token(sub: str, minutes: int | None = None) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(minutes=minutes or settings.access_token_minutes)
+    payload = {"sub": sub, "type": "access", "exp": exp}
+    return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
-class RoleIn(BaseModel):
-    role: Literal["user", "admin"]
+def create_refresh_token(sub: str, jti: str) -> str:
+    exp = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_days)
+    payload = {"sub": sub, "type": "refresh", "jti": jti, "exp": exp}
+    return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
+
+
+def read_token(token: str, kind: str) -> dict:
+    payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+    if payload.get("type") != kind:
+        raise jwt.InvalidTokenError(f"not an {kind} token")
+    return payload
+
+
+def read_access_token(token: str) -> dict:
+    return read_token(token, "access")
 ```
 
-- [ ] In `app/routers/users.py`, add two routes. `admin: AdminUser` is the whole check: FastAPI runs both gates before the function starts.
+`app/deps.py` does not change: it already calls `read_access_token`, and that now says no to a refresh token. Your WebSocket route gets the same check for free.
+
+> **Зачем `"type"`.** Оба токена подписаны одним ключом. Без `type` refresh-токен на 7 дней подошёл бы и к `GET /users/me`, и вся польза короткого access-токена пропала бы. Тест `test_refresh_token_is_not_an_access_token` проверяет именно это.
+
+## Lesson 1, part C. Login gives a pair (10 min)
+
+- [ ] In `app/schemas.py`, add `refresh_token: str` to `Token`, and a new schema:
 
 ```python
-from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+class RefreshIn(BaseModel):
+    refresh_token: str
+```
 
-from app.deps import AdminUser, CurrentUser, SessionDep
-from app.models import User
-from app.schemas import RoleIn, UserIn, UserOut
+- [ ] In `app/routers/auth.py`, add a helper and use it at the end of `login`:
 
-...
-
-@router.get("", response_model=list[UserOut])
-def list_users(session: SessionDep, admin: AdminUser):
-    return session.scalars(select(User).order_by(User.id)).all()
+```python
+from uuid import uuid4
 
 
-@router.patch("/{user_id}/role", response_model=UserOut)
-def set_role(user_id: int, payload: RoleIn, session: SessionDep, admin: AdminUser):
-    user = session.get(User, user_id)
-    if user is None:
-        raise HTTPException(404, f"User {user_id} not found")
-    user.role = payload.role
+def new_pair(session, user: User) -> Token:
+    """A new access token and a new refresh token. The refresh token gets its own row."""
+    jti = uuid4().hex
+    session.add(RefreshToken(jti=jti, user_id=user.id))
     session.commit()
-    session.refresh(user)
-    return user
+    return Token(
+        access_token=create_access_token(user.name),
+        refresh_token=create_refresh_token(user.name, jti),
+        token_type="bearer",
+    )
 ```
-
-- [ ] In `/docs`: `GET /users` without a token, as `aida`, as `boss`. Write the three answers into `REPORT.md`.
-- [ ] `pytest tests/test_10_roles.py -k "list_users or set_role or unknown or from_the_database"`: 8 passed
-
-> **401 или 403.** 401: «кто вы?» Токена нет, он сломан или истёк. Помогает войти заново. 403: «я знаю, кто вы, и вам нельзя». Войти заново не поможет. Первые ворота (`CurrentUser`) отвечают 401, вторые (`AdminUser`) отвечают 403.
->
-> **Почему роль не пишут в токен.** `get_current_user` и так читает строку пользователя из базы на каждый запрос, поэтому `user.role` всегда свежий. Если бы роль лежала в токене, снятый админ оставался бы админом, пока токен не истечёт. Тест `test_role_comes_from_the_database` проверяет именно это: тот же токен, роль поменялась, ответ поменялся.
-
-## Lesson 2, part D. Owner or admin (10 min)
-
-An admin removes bad items, for example spam. An admin does not rewrite other people's items.
-
-- [ ] In the route that deletes an item, change the owner check:
 
 ```python
-    if lot.owner_id != user.id and user.role != "admin":
-        raise HTTPException(403, f"Lot {lot_id} belongs to another user")
+    return new_pair(session, user)          # the last line of login
 ```
 
-Use your own names (`order`, `queue`, `poll`). Leave the PATCH route as it is: owner only.
+- [ ] `pytest tests/test_11_refresh.py -k "two_tokens or have_a_type or short or stored or not_an_access or still_works"`: 6 passed
 
-- [ ] `pytest tests/test_10_roles.py`: 15 passed
+> **Что такое `jti`.** «JWT ID», стандартное имя для номера токена. Внутри refresh-токена лежит `jti`, в таблице лежит строка с тем же `jti`. По нему сервер находит строку и смотрит, не закрыт ли токен. Сам токен в базе не хранится, только его номер.
 
-> **Почему эта проверка в маршруте, а не в зависимости.** «Только админ» не зависит от записи, поэтому это зависимость. «Владелец или админ» требует саму запись: сначала найти её по id, потом сравнить `owner_id`. Поэтому проверка стоит в маршруте после поиска.
+## Lesson 1, part D. `POST /auth/refresh` (10 min)
 
-## Hand in by 14:50 (5 min)
+- [ ] In `app/routers/auth.py`:
 
+```python
+def find_refresh_token(session, token: str) -> RefreshToken:
+    try:
+        payload = read_token(token, "refresh")
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid refresh token")
+    stored = session.get(RefreshToken, payload.get("jti", ""))
+    if stored is None:
+        raise HTTPException(401, "Invalid refresh token")
+    return stored
+
+
+@router.post("/refresh", response_model=Token)
+def refresh(payload: RefreshIn, session: SessionDep):
+    stored = find_refresh_token(session, payload.refresh_token)
+    stored.used = True
+    return new_pair(session, session.get(User, stored.user_id))       # commits both rows
+```
+
+Imports you need: `import jwt`, `RefreshToken` from `app.models`, `RefreshIn` from `app.schemas`, `create_refresh_token` and `read_token` from `app.security`.
+
+- [ ] `pytest tests/test_11_refresh.py -k "new_pair or cannot_refresh or broken_refresh or without_body"`: 4 passed
+
+> **Почему refresh отдаёт новый refresh-токен.** Это называется ротация: каждый refresh-токен работает один раз. Старый помечается `used = True`, клиент получает новую пару. Так у каждого токена короткая жизнь, даже если пользователь сидит в приложении неделю.
+
+## Lesson 2, part E. A used token comes back (15 min)
+
+`refresh` marks the token used, but it never checks `used`. Try it in `/docs`: the same refresh token works again and again.
+
+- [ ] Add the check at the top of `refresh`, right after `find_refresh_token`:
+
+```python
+    if stored.used:
+        # A used token came back: someone has a copy. Close every refresh token of this user.
+        for token in session.scalars(select(RefreshToken).where(RefreshToken.user_id == stored.user_id)):
+            token.used = True
+        session.commit()
+        raise HTTPException(401, "Refresh token reused, log in again")
+```
+
+- [ ] `pytest tests/test_11_refresh.py -k "works_once or reuse"`: 2 passed
+
+> **Почему закрываются все токены.** Сервер не знает, кто прислал старый токен: вор или сам пользователь. Зато он точно знает, что копий две. Поэтому он закрывает всё, и обоим придётся войти заново. Настоящий пользователь знает пароль и войдёт. Вор пароля не знает.
+
+## Lesson 2, part F. Logout (10 min)
+
+- [ ] One more route in `app/routers/auth.py`:
+
+```python
+@router.post("/logout", status_code=204)
+def logout(payload: RefreshIn, session: SessionDep) -> None:
+    stored = find_refresh_token(session, payload.refresh_token)
+    stored.used = True
+    session.commit()
+```
+
+- [ ] `pytest tests/test_11_refresh.py`: 14 passed
+
+> **Что logout не может.** Access-токен после logout ещё работает, пока не истечёт его `exp`. Сервер не хранит access-токены и не может их закрыть. Поэтому access живёт 15 минут, а не неделю: это самое долгое, что украденный access-токен может прожить.
+
+## Hand in by 16:50 (10 min)
+
+- [ ] Go through the table in `REPORT.md` in `/docs`
 - [ ] `pytest`: everything passes
-- [ ] Fill in the table in `REPORT.md`
-- [ ] Commit, push, open a PR from `roles`, read your own **Files changed**, merge
+- [ ] Commit, push, open a PR from `refresh`, read your own **Files changed**, merge
 - [ ] `REPORT.md` filled in, committed to `main`
 
 Deadline: Thu 03.12, 23:59.

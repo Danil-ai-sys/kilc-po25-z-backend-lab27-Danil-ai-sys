@@ -19,6 +19,16 @@ class UserOut(BaseModel):
     role: str
 
 
+class Token(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
 class RoleIn(BaseModel):
     role: Literal["user", "admin"]
 

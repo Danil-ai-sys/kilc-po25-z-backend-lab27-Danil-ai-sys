@@ -45,6 +45,14 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 | lot_id | int | lots.id |
 | user_id | int | users.id |
 
+### refresh_tokens
+
+| Column | Type | Note |
+|---|---|---|
+| jti | str | primary key, the id inside the refresh token |
+| user_id | int | users.id |
+| used | bool | true after refresh or logout |
+
 ## Routes
 
 | Method | Path | Token | Answers | Lesson |
@@ -59,6 +67,9 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 | GET | /lots/{id}/bids | no | 200 oldest first, 404 | 2 |
 | POST | /users | no | 201, 409, 422 | 3 |
 | POST | /auth/token | no | 200, 401 | 3 |
+| POST | /auth/refresh | refresh token in the body | 200, 401, 422 | 27 |
+| POST | /auth/logout | refresh token in the body | 204, 401, 422 | 27 |
+| POST | /auth/logout-all | yes | 204, 401 | 27 |
 | GET | /users/me | yes | 200, 401 | 3 |
 | GET | /users | yes, admin only | 200, 401, 403 | 26 |
 | PATCH | /users/{id}/role | yes, admin only | 200, 401, 403, 404, 422 | 26 |
@@ -80,11 +91,12 @@ Client, routers, tables with their links, and the WebSocket room. Arrows show wh
 |---|---|
 | app/main.py | creates the app, the tables, includes the routers, `/health` |
 | app/database.py | `engine`, `SessionLocal`, `Base`, `get_db` |
-| app/models.py | tables `users`, `lots`, `bids` |
+| app/models.py | tables `users`, `lots`, `bids`, `refresh_tokens` |
 | app/schemas.py | request and response models, `lot_out`, `bid_out` |
 | app/security.py | password hash, JWT token, `get_current_user`, `CurrentUser`, `AdminUser` |
 | app/realtime.py | `ConnectionManager`: one room for each lot |
-| app/routers/users.py | `/users`, `/auth/token`, `/users/me`, `/users/{id}/role` |
+| app/routers/auth.py | `/auth/token`, `/auth/refresh`, `/auth/logout`, `/auth/logout-all` |
+| app/routers/users.py | `/users`, `/users/me`, `/users/{id}/role` |
 | make_admin.py | makes a user an admin straight in the database |
 | app/routers/lots.py | routes of `/lots` |
 | app/routers/bids.py | routes of `/lots/{id}/bids` |
