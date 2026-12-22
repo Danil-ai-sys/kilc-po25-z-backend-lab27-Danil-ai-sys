@@ -5,7 +5,7 @@
 
 ## PR
 
-- My `refresh` PR:
+- My `refresh` PR: https://github.com/Danil-ai-sys/kilc-po25-z-backend-lab27-Danil-ai-sys/pull/1
 
 ## Tokens in /docs
 
